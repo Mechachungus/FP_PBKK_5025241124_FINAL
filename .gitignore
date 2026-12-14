@@ -1,0 +1,45 @@
+# Coursework & reference folders
+Past Works/
+previous-tasks/
+final-project.pdf
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+
+# Database files (commit Prisma migrations, NOT .db files)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Uploaded files
+uploads/
+uploads-test/
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/uploads-test/
+
+# Test coverage & logs
+coverage/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
