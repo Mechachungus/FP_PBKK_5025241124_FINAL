@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { unlink } from 'fs/promises';
 import { resolve } from 'path';
@@ -15,6 +16,11 @@ import {
 } from '../upload/image-upload.options';
 import { withComputedAvailability } from './availability.util';
 import { CreateProductDto } from './dto/create-product.dto';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  QueryProductsDto,
+} from './dto/query-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
 const PRODUCT_INCLUDE = {
@@ -87,13 +93,106 @@ export class ProductsService {
     return withComputedAvailability(created);
   }
 
-  async findAllPublic() {
+  async findAllPublic(query: QueryProductsDto = {}) {
+    const page = query.page ?? 1;
+    const limit = Math.min(query.limit ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
+    const sort = query.sort ?? 'newest';
+
+    const where: Prisma.ProductWhereInput = { deletedAt: null };
+
+    if (query.search) {
+      where.OR = [
+        { name: { contains: query.search } },
+        { description: { contains: query.search } },
+      ];
+    }
+
+    if (query.category) {
+      where.category = {
+        OR: [{ id: query.category }, { slug: query.category }],
+      };
+    }
+
+    if (query.minPrice !== undefined || query.maxPrice !== undefined) {
+      where.priceIdr = {};
+      if (query.minPrice !== undefined) {
+        where.priceIdr.gte = query.minPrice;
+      }
+      if (query.maxPrice !== undefined) {
+        where.priceIdr.lte = query.maxPrice;
+      }
+    }
+
+    // Matches availability.util.ts: available === isAvailable && stock > 0
+    if (query.inStock === true) {
+      where.isAvailable = true;
+      where.stock = { gt: 0 };
+    } else if (query.inStock === false) {
+      where.AND = [
+        {
+          OR: [{ isAvailable: false }, { stock: { lte: 0 } }],
+        },
+      ];
+    }
+
+    const total = await this.prisma.product.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const skip = (page - 1) * limit;
+
+    if (sort === 'popular') {
+      // Popularity = total units sold in non-cancelled orders.
+      const matching = await this.prisma.product.findMany({
+        where,
+        include: PRODUCT_INCLUDE,
+      });
+
+      const salesGroups = await this.prisma.orderItem.groupBy({
+        by: ['productId'],
+        where: { order: { status: { not: 'CANCELLED' } } },
+        _sum: { quantity: true },
+      });
+
+      const soldByProduct = new Map<string, number>();
+      for (const row of salesGroups) {
+        soldByProduct.set(row.productId, row._sum.quantity ?? 0);
+      }
+
+      matching.sort((a, b) => {
+        const diff =
+          (soldByProduct.get(b.id) ?? 0) - (soldByProduct.get(a.id) ?? 0);
+        if (diff !== 0) return diff;
+        return b.createdAt.getTime() - a.createdAt.getTime();
+      });
+
+      const items = matching
+        .slice(skip, skip + limit)
+        .map((product) => ({
+          ...withComputedAvailability(product),
+          unitsSold: soldByProduct.get(product.id) ?? 0,
+        }));
+
+      return { items, meta: { total, page, limit, totalPages } };
+    }
+
+    const orderBy: Prisma.ProductOrderByWithRelationInput =
+      sort === 'price_asc'
+        ? { priceIdr: 'asc' }
+        : sort === 'price_desc'
+          ? { priceIdr: 'desc' }
+          : { createdAt: 'desc' };
+
     const rows = await this.prisma.product.findMany({
-      where: { deletedAt: null },
+      where,
       include: PRODUCT_INCLUDE,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
+      skip,
+      take: limit,
     });
-    return rows.map((product) => withComputedAvailability(product));
+
+    return {
+      items: rows.map((product) => withComputedAvailability(product)),
+      meta: { total, page, limit, totalPages },
+    };
   }
 
   async findMine(sellerId: string) {
