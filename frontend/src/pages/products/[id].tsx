@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useCart } from '@/contexts/CartContext';
 import { apiFetch, readApiError } from '@/lib/api';
 import { formatIdr, getImageUrl } from '@/lib/format';
 import { Product } from '@/lib/types';
@@ -8,8 +10,16 @@ import { Product } from '@/lib/types';
 export default function ProductDetailPage() {
   const router = useRouter();
   const { id } = router.query;
+  const { user } = useAuth();
+  const { addToCart } = useCart();
+
   const [product, setProduct] = useState<Product | null>(null);
   const [activeImage, setActiveImage] = useState(0);
+  const [quantity, setQuantity] = useState(1);
+  const [adding, setAdding] = useState(false);
+  const [cartMessage, setCartMessage] = useState('');
+  const [cartError, setCartError] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -25,6 +35,7 @@ export default function ProductDetailPage() {
         }
         setProduct((await res.json()) as Product);
         setActiveImage(0);
+        setQuantity(1);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load product');
       } finally {
@@ -32,6 +43,23 @@ export default function ProductDetailPage() {
       }
     })();
   }, [id]);
+
+  const handleAddToCart = async () => {
+    if (!product) return;
+    setCartMessage('');
+    setCartError('');
+    setAdding(true);
+    try {
+      await addToCart(product.id, quantity);
+      setCartMessage(`Added ${quantity} item(s) to cart.`);
+    } catch (err) {
+      setCartError(
+        err instanceof Error ? err.message : 'Failed to add to cart',
+      );
+    } finally {
+      setAdding(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -120,9 +148,66 @@ export default function ProductDetailPage() {
 
               <p style={{ whiteSpace: 'pre-line' }}>{product.description}</p>
 
-              <div className="alert alert-light border small mt-4 mb-0">
-                Add to Cart and Checkout arrive in Phase 4.
-              </div>
+              <hr className="my-4" />
+
+              {cartMessage && (
+                <div className="alert alert-success py-2 small">
+                  {cartMessage}{' '}
+                  <Link href="/cart" className="alert-link">
+                    View Cart
+                  </Link>
+                </div>
+              )}
+              {cartError && (
+                <div className="alert alert-danger py-2 small">{cartError}</div>
+              )}
+
+              {user?.role === 'CUSTOMER' && product.available && (
+                <div className="d-flex align-items-end gap-2">
+                  <div style={{ width: 110 }}>
+                    <label htmlFor="quantity" className="form-label small mb-1">
+                      Quantity
+                    </label>
+                    <input
+                      id="quantity"
+                      type="number"
+                      min={1}
+                      max={product.stock}
+                      className="form-control"
+                      value={quantity}
+                      onChange={(e) =>
+                        setQuantity(
+                          Math.max(
+                            1,
+                            Math.min(product.stock, Number(e.target.value) || 1),
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={adding}
+                    onClick={() => void handleAddToCart()}
+                  >
+                    {adding ? 'Adding...' : 'Add to Cart'}
+                  </button>
+                </div>
+              )}
+
+              {user?.role === 'CUSTOMER' && !product.available && (
+                <div className="alert alert-secondary small mb-0">
+                  This product is currently unavailable for purchase.
+                </div>
+              )}
+
+              {!user && (
+                <div className="alert alert-light border small mb-0">
+                  <Link href="/auth/login">Log in</Link> as a customer to add
+                  this product to your cart.
+                </div>
+              )}
             </div>
           </div>
         </div>

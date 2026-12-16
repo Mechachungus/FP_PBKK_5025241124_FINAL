@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCart } from '@/contexts/CartContext';
 
 export function Navbar() {
   const { user, logout, loading } = useAuth();
+  const { cart } = useCart();
   const router = useRouter();
 
   const handleLogout = async () => {
@@ -22,6 +24,17 @@ export function Navbar() {
           <Link href="/" className="nav-link text-light">
             Browse
           </Link>
+
+          {user?.role === 'CUSTOMER' && (
+            <Link href="/cart" className="btn btn-sm btn-outline-warning">
+              Cart{' '}
+              {cart.itemCount > 0 && (
+                <span className="badge bg-warning text-dark ms-1">
+                  {cart.itemCount}
+                </span>
+              )}
+            </Link>
+          )}
 
           {user?.role === 'SELLER' && (
             <>

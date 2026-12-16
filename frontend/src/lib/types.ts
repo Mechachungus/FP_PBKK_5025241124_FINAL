@@ -47,3 +47,17 @@ export interface PaginatedResponse<T> {
     totalPages: number;
   };
 }
+
+export interface CartItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  subtotalIdr: number;
+  product: Product;
+}
+
+export interface CartResponse {
+  items: CartItem[];
+  totalIdr: number;
+  itemCount: number;
+}
