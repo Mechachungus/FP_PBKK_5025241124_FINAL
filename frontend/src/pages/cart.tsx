@@ -1,13 +1,25 @@
 import Link from 'next/link';
-import { useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { useCart } from '@/contexts/CartContext';
+import { apiFetch, readApiError } from '@/lib/api';
 import { formatIdr, getImageUrl } from '@/lib/format';
+import { Order } from '@/lib/types';
 
 export default function CartPage() {
-  const { cart, loading, updateItemQuantity, removeItem, clearCart } = useCart();
+  const {
+    cart,
+    loading,
+    refreshCart,
+    updateItemQuantity,
+    removeItem,
+    clearCart,
+  } = useCart();
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [placedOrders, setPlacedOrders] = useState<Order[]>([]);
 
   const handleQtyChange = async (productId: string, nextQty: number) => {
     if (nextQty < 1) return;
@@ -44,6 +56,33 @@ export default function CartPage() {
     }
   };
 
+  const handleCheckout = async (e: FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setCheckingOut(true);
+
+    try {
+      const res = await apiFetch('/orders/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shippingAddress }),
+      });
+
+      if (!res.ok) {
+        throw new Error(await readApiError(res, 'Checkout failed'));
+      }
+
+      const data = (await res.json()) as { orders: Order[] };
+      setPlacedOrders(data.orders);
+      setShippingAddress('');
+      await refreshCart();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Checkout failed');
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
   return (
     <ProtectedRoute roles={['CUSTOMER']}>
       <div className="d-flex justify-content-between align-items-center mb-3">
@@ -61,19 +100,41 @@ export default function CartPage() {
 
       {error && <div className="alert alert-danger">{error}</div>}
 
+      {placedOrders.length > 0 && (
+        <div className="alert alert-success">
+          <h2 className="h5 alert-heading">Order placed successfully!</h2>
+          <p className="mb-2">
+            Created {placedOrders.length} order(s) (split by seller):
+          </p>
+          <ul className="mb-2">
+            {placedOrders.map((order) => (
+              <li key={order.id}>
+                <strong>{order.orderNumber}</strong> — {order.seller.name} —{' '}
+                {formatIdr(order.totalIdr)} ({order.status})
+              </li>
+            ))}
+          </ul>
+          <Link href="/" className="btn btn-sm btn-outline-success">
+            Continue Shopping
+          </Link>
+        </div>
+      )}
+
       {loading ? (
         <div className="text-center py-5">
           <div className="spinner-border text-primary" role="status" />
         </div>
       ) : cart.items.length === 0 ? (
-        <div className="card shadow-sm">
-          <div className="card-body text-center py-5">
-            <p className="text-muted mb-3">Your cart is empty.</p>
-            <Link href="/" className="btn btn-primary">
-              Browse Products
-            </Link>
+        placedOrders.length === 0 ? (
+          <div className="card shadow-sm">
+            <div className="card-body text-center py-5">
+              <p className="text-muted mb-3">Your cart is empty.</p>
+              <Link href="/" className="btn btn-primary">
+                Browse Products
+              </Link>
+            </div>
           </div>
-        </div>
+        ) : null
       ) : (
         <div className="row g-4">
           <div className="col-lg-8">
@@ -190,7 +251,7 @@ export default function CartPage() {
           <div className="col-lg-4">
             <div className="card shadow-sm">
               <div className="card-body">
-                <h2 className="h5 mb-3">Order Summary</h2>
+                <h2 className="h5 mb-3">Checkout</h2>
                 <div className="d-flex justify-content-between mb-2">
                   <span className="text-muted">Items ({cart.itemCount})</span>
                   <span>{formatIdr(cart.totalIdr)}</span>
@@ -200,9 +261,34 @@ export default function CartPage() {
                   <span>Total</span>
                   <span className="text-primary">{formatIdr(cart.totalIdr)}</span>
                 </div>
-                <div className="alert alert-light border small mb-0">
-                  Checkout form arrives in the next step.
-                </div>
+
+                <form onSubmit={(e) => void handleCheckout(e)}>
+                  <div className="mb-3">
+                    <label htmlFor="shippingAddress" className="form-label">
+                      Shipping Address
+                    </label>
+                    <textarea
+                      id="shippingAddress"
+                      className="form-control"
+                      rows={3}
+                      placeholder="Street, city, postal code..."
+                      value={shippingAddress}
+                      onChange={(e) => setShippingAddress(e.target.value)}
+                      minLength={10}
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-success w-100"
+                    disabled={checkingOut}
+                  >
+                    {checkingOut ? 'Placing Order...' : 'Place Order'}
+                  </button>
+                  <div className="form-text mt-2">
+                    Items from different sellers will create separate orders.
+                  </div>
+                </form>
               </div>
             </div>
           </div>

@@ -61,3 +61,33 @@ export interface CartResponse {
   totalIdr: number;
   itemCount: number;
 }
+
+export type OrderStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'SHIPPED'
+  | 'DELIVERED'
+  | 'CANCELLED';
+
+export interface OrderItem {
+  id: string;
+  productId: string;
+  productName: string;
+  priceAtPurchase: number;
+  quantity: number;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  customer: { id: string; name: string; email: string };
+  sellerId: string;
+  seller: { id: string; name: string; email: string };
+  status: OrderStatus;
+  totalIdr: number;
+  shippingAddress: string;
+  items: OrderItem[];
+  createdAt: string;
+  updatedAt: string;
+}
