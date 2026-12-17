@@ -1,9 +1,22 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
+import { AuthUser } from '../auth/dto/jwt-payload.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import { isProductAvailable } from '../products/availability.util';
 import { CheckoutDto } from './dto/checkout.dto';
-import { ORDER_INCLUDE } from './orders.constants';
+import { QueryOrdersDto } from './dto/query-orders.dto';
+import { UpdateOrderStatusDto } from './dto/update-order-status.dto';
+import {
+  ORDER_INCLUDE,
+  OrderStatus,
+  VALID_STATUS_TRANSITIONS,
+} from './orders.constants';
 
 export function generateOrderNumber(): string {
   const d = new Date();
@@ -97,6 +110,117 @@ export class OrdersService {
       await tx.cartItem.deleteMany({ where: { userId: customerId } });
 
       return { orders: createdOrders };
+    });
+  }
+
+  private buildOrderWhere(
+    base: Prisma.OrderWhereInput,
+    query: QueryOrdersDto,
+  ): Prisma.OrderWhereInput {
+    const where: Prisma.OrderWhereInput = { ...base };
+
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    if (query.startDate || query.endDate) {
+      where.createdAt = {};
+      if (query.startDate) {
+        where.createdAt.gte = new Date(query.startDate);
+      }
+      if (query.endDate) {
+        where.createdAt.lte = new Date(query.endDate);
+      }
+    }
+
+    return where;
+  }
+
+  async findSellerOrders(sellerId: string, query: QueryOrdersDto = {}) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const where = this.buildOrderWhere({ sellerId }, query);
+
+    const [total, items] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        include: ORDER_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  async findOne(orderId: string, user: AuthUser) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: ORDER_INCLUDE,
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    if (order.customerId !== user.id && order.sellerId !== user.id) {
+      throw new ForbiddenException('You do not have access to this order');
+    }
+
+    return order;
+  }
+
+  async updateStatus(
+    orderId: string,
+    sellerId: string,
+    dto: UpdateOrderStatusDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: { items: true },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+
+      if (order.sellerId !== sellerId) {
+        throw new ForbiddenException('You can only update your own orders');
+      }
+
+      const currentStatus = order.status as OrderStatus;
+      const allowedNext = VALID_STATUS_TRANSITIONS[currentStatus] ?? [];
+      if (!allowedNext.includes(dto.status)) {
+        throw new BadRequestException(
+          `Cannot transition order from ${currentStatus} to ${dto.status}`,
+        );
+      }
+
+      if (dto.status === 'CANCELLED') {
+        for (const item of order.items) {
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: item.quantity } },
+          });
+        }
+      }
+
+      return tx.order.update({
+        where: { id: orderId },
+        data: { status: dto.status },
+        include: ORDER_INCLUDE,
+      });
     });
   }
 }
