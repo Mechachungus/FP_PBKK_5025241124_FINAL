@@ -34,6 +34,19 @@ export class OrdersController {
     }
   }
 
+  @Get('my')
+  @Roles('CUSTOMER')
+  async findMyOrders(
+    @CurrentUser() user: AuthUser,
+    @Query() query: QueryOrdersDto,
+  ) {
+    try {
+      return await this.ordersService.findCustomerOrders(user.id, query);
+    } catch (error) {
+      handlePrismaError(error, 'list customer orders');
+    }
+  }
+
   @Get('seller')
   @Roles('SELLER')
   async findSellerOrders(
@@ -67,6 +80,16 @@ export class OrdersController {
       return await this.ordersService.updateStatus(id, user.id, dto);
     } catch (error) {
       handlePrismaError(error, 'update order status');
+    }
+  }
+
+  @Patch(':id/cancel')
+  @Roles('CUSTOMER')
+  async cancelOrder(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    try {
+      return await this.ordersService.cancelOrder(id, user.id);
+    } catch (error) {
+      handlePrismaError(error, 'cancel order');
     }
   }
 }

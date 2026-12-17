@@ -136,6 +136,33 @@ export class OrdersService {
     return where;
   }
 
+  async findCustomerOrders(customerId: string, query: QueryOrdersDto = {}) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const where = this.buildOrderWhere({ customerId }, query);
+
+    const [total, items] = await Promise.all([
+      this.prisma.order.count({ where }),
+      this.prisma.order.findMany({
+        where,
+        include: ORDER_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
   async findSellerOrders(sellerId: string, query: QueryOrdersDto = {}) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
@@ -219,6 +246,40 @@ export class OrdersService {
       return tx.order.update({
         where: { id: orderId },
         data: { status: dto.status },
+        include: ORDER_INCLUDE,
+      });
+    });
+  }
+
+  async cancelOrder(orderId: string, customerId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: { items: true },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+
+      if (order.customerId !== customerId) {
+        throw new ForbiddenException('You can only cancel your own orders');
+      }
+
+      if (order.status !== 'PENDING') {
+        throw new BadRequestException('Only PENDING orders can be cancelled');
+      }
+
+      for (const item of order.items) {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { stock: { increment: item.quantity } },
+        });
+      }
+
+      return tx.order.update({
+        where: { id: orderId },
+        data: { status: 'CANCELLED' },
         include: ORDER_INCLUDE,
       });
     });
