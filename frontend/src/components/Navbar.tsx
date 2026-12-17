@@ -41,6 +41,9 @@ export function Navbar() {
               <Link href="/seller/products" className="nav-link text-light">
                 My Products
               </Link>
+              <Link href="/seller/orders" className="nav-link text-light">
+                Orders
+              </Link>
               <Link href="/seller/products/new" className="btn btn-sm btn-success">
                 + New Product
               </Link>
