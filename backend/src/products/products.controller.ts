@@ -26,6 +26,7 @@ import {
 import { CreateProductDto } from './dto/create-product.dto';
 import { QueryProductsDto } from './dto/query-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { UpdateStockDto } from './dto/update-stock.dto';
 import { ProductsService } from './products.service';
 
 @Controller('products')
@@ -89,6 +90,21 @@ export class ProductsController {
       return await this.productsService.update(id, user.id, dto, files ?? []);
     } catch (error) {
       handlePrismaError(error, 'update product');
+    }
+  }
+
+  @Patch(':id/stock')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('SELLER')
+  async updateStock(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdateStockDto,
+  ) {
+    try {
+      return await this.productsService.updateStock(id, user.id, dto);
+    } catch (error) {
+      handlePrismaError(error, 'update product stock');
     }
   }
 

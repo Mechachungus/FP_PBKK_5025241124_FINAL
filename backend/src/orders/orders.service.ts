@@ -148,6 +148,22 @@ export class OrdersService {
         this.mailService.sendOrderConfirmation(order.customer.email, emailData),
         this.mailService.sendNewOrderAlert(order.seller.email, emailData),
       ]);
+
+      // Send low-stock alerts if any ordered product dropped below 10 units
+      for (const item of order.items) {
+        const product = await this.prisma.product.findUnique({
+          where: { id: item.productId },
+          select: { name: true, sku: true, stock: true },
+        });
+        if (product && product.stock < 10) {
+          await this.mailService.sendLowStockAlert(order.seller.email, {
+            sellerName: order.seller.name,
+            productName: product.name,
+            sku: product.sku,
+            stock: product.stock,
+          });
+        }
+      }
     }
 
     return { orders: createdOrders };

@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { unlink } from 'fs/promises';
 import { resolve } from 'path';
+import { MailService } from '../mail/mail.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   getUploadDir,
@@ -22,10 +23,13 @@ import {
   QueryProductsDto,
 } from './dto/query-products.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { UpdateStockDto } from './dto/update-stock.dto';
+
+export const LOW_STOCK_THRESHOLD = 10;
 
 const PRODUCT_INCLUDE = {
   category: { select: { id: true, name: true, slug: true } },
-  seller: { select: { id: true, name: true } },
+  seller: { select: { id: true, name: true, email: true } },
   images: {
     orderBy: { sortOrder: 'asc' as const },
     select: { id: true, filename: true, sortOrder: true },
@@ -45,7 +49,10 @@ export function generateSku(categorySlug: string): string {
 
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+  ) {}
 
   async create(
     sellerId: string,
@@ -308,6 +315,36 @@ export class ProductsService {
     await unlink(filePath).catch(() => undefined);
 
     return { message: 'Image deleted successfully' };
+  }
+
+  async updateStock(id: string, sellerId: string, dto: UpdateStockDto) {
+    if (dto.stock === undefined && dto.isAvailable === undefined) {
+      throw new BadRequestException(
+        'Provide stock and/or isAvailable to update',
+      );
+    }
+
+    await this.getOwnedProduct(id, sellerId);
+
+    const updated = await this.prisma.product.update({
+      where: { id },
+      data: {
+        stock: dto.stock,
+        isAvailable: dto.isAvailable,
+      },
+      include: PRODUCT_INCLUDE,
+    });
+
+    if (dto.stock !== undefined && updated.stock < LOW_STOCK_THRESHOLD) {
+      await this.mailService.sendLowStockAlert(updated.seller.email, {
+        sellerName: updated.seller.name,
+        productName: updated.name,
+        sku: updated.sku,
+        stock: updated.stock,
+      });
+    }
+
+    return withComputedAvailability(updated);
   }
 
   async softDelete(id: string, sellerId: string) {
