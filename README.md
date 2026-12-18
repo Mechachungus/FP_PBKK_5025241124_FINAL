@@ -33,6 +33,14 @@ pnpm start:dev
 ```
 The API listens on `http://localhost:3000` (health check: `GET /health`).
 
+### 4. Local Email Catcher (Mailpit on Windows, no Docker)
+1. Download `mailpit-windows-amd64.zip` from https://github.com/axllent/mailpit/releases.
+2. Extract `mailpit.exe` to a folder (for example, `C:\tools\mailpit\`).
+3. Run `C:\tools\mailpit\mailpit.exe` in a separate PowerShell window.
+4. SMTP defaults in `backend/.env.example` already point to `localhost:1025`. Open `http://localhost:8025` to view captured emails.
+
+Email failures are caught and logged without breaking checkout, order status updates, or stock updates.
+
 ## Testing & Coverage
 `pnpm test:cov` runs both unit tests (`src/**/*.spec.ts`) and E2E tests (`test/*.e2e-spec.ts`) against a separate SQLite test database (`test.db`) using [backend/test/jest-cov.json](backend/test/jest-cov.json).
 
