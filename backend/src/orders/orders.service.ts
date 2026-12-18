@@ -7,6 +7,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { AuthUser } from '../auth/dto/jwt-payload.dto';
+import { MailService } from '../mail/mail.service';
+import { OrderEmailData } from '../mail/mail.templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { isProductAvailable } from '../products/availability.util';
 import { CheckoutDto } from './dto/checkout.dto';
@@ -29,10 +31,37 @@ export function generateOrderNumber(): string {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+  ) {}
+
+  private toEmailData(order: {
+    orderNumber: string;
+    totalIdr: number;
+    status: string;
+    shippingAddress: string;
+    customer: { name: string };
+    seller: { name: string };
+    items: { productName: string; priceAtPurchase: number; quantity: number }[];
+  }): OrderEmailData {
+    return {
+      orderNumber: order.orderNumber,
+      customerName: order.customer.name,
+      sellerName: order.seller.name,
+      totalIdr: order.totalIdr,
+      status: order.status,
+      shippingAddress: order.shippingAddress,
+      items: order.items.map((item) => ({
+        productName: item.productName,
+        priceAtPurchase: item.priceAtPurchase,
+        quantity: item.quantity,
+      })),
+    };
+  }
 
   async checkout(customerId: string, dto: CheckoutDto) {
-    return this.prisma.$transaction(async (tx) => {
+    const createdOrders = await this.prisma.$transaction(async (tx) => {
       const cartItems = await tx.cartItem.findMany({
         where: { userId: customerId },
         include: { product: true },
@@ -109,8 +138,19 @@ export class OrdersService {
 
       await tx.cartItem.deleteMany({ where: { userId: customerId } });
 
-      return { orders: createdOrders };
+      return createdOrders;
     });
+
+    // Send emails only after the transaction commits so failures never roll back orders
+    for (const order of createdOrders) {
+      const emailData = this.toEmailData(order);
+      await Promise.all([
+        this.mailService.sendOrderConfirmation(order.customer.email, emailData),
+        this.mailService.sendNewOrderAlert(order.seller.email, emailData),
+      ]);
+    }
+
+    return { orders: createdOrders };
   }
 
   private buildOrderWhere(
@@ -212,7 +252,7 @@ export class OrdersService {
     sellerId: string,
     dto: UpdateOrderStatusDto,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: { items: true },
@@ -249,10 +289,17 @@ export class OrdersService {
         include: ORDER_INCLUDE,
       });
     });
+
+    await this.mailService.sendOrderStatusUpdate(
+      updated.customer.email,
+      this.toEmailData(updated),
+    );
+
+    return updated;
   }
 
   async cancelOrder(orderId: string, customerId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    const cancelled = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
         include: { items: true },
@@ -283,5 +330,12 @@ export class OrdersService {
         include: ORDER_INCLUDE,
       });
     });
+
+    await this.mailService.sendOrderStatusUpdate(
+      cancelled.customer.email,
+      this.toEmailData(cancelled),
+    );
+
+    return cancelled;
   }
 }
