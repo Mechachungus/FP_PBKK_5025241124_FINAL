@@ -26,14 +26,19 @@ export function Navbar() {
           </Link>
 
           {user?.role === 'CUSTOMER' && (
-            <Link href="/cart" className="btn btn-sm btn-outline-warning">
-              Cart{' '}
-              {cart.itemCount > 0 && (
-                <span className="badge bg-warning text-dark ms-1">
-                  {cart.itemCount}
-                </span>
-              )}
-            </Link>
+            <>
+              <Link href="/orders" className="nav-link text-light">
+                My Orders
+              </Link>
+              <Link href="/cart" className="btn btn-sm btn-outline-warning">
+                Cart{' '}
+                {cart.itemCount > 0 && (
+                  <span className="badge bg-warning text-dark ms-1">
+                    {cart.itemCount}
+                  </span>
+                )}
+              </Link>
+            </>
           )}
 
           {user?.role === 'SELLER' && (

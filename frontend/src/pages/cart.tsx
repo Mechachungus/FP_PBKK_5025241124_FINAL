@@ -109,11 +109,17 @@ export default function CartPage() {
           <ul className="mb-2">
             {placedOrders.map((order) => (
               <li key={order.id}>
-                <strong>{order.orderNumber}</strong> — {order.seller.name} —{' '}
-                {formatIdr(order.totalIdr)} ({order.status})
+                <Link href={`/orders/${order.id}`} className="alert-link">
+                  <strong>{order.orderNumber}</strong>
+                </Link>{' '}
+                — {order.seller.name} — {formatIdr(order.totalIdr)} (
+                {order.status})
               </li>
             ))}
           </ul>
+          <Link href="/orders" className="btn btn-sm btn-success me-2">
+            View My Orders
+          </Link>
           <Link href="/" className="btn btn-sm btn-outline-success">
             Continue Shopping
           </Link>
