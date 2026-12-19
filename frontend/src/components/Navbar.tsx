@@ -43,6 +43,9 @@ export function Navbar() {
 
           {user?.role === 'SELLER' && (
             <>
+              <Link href="/seller/dashboard" className="nav-link text-light">
+                Dashboard
+              </Link>
               <Link href="/seller/products" className="nav-link text-light">
                 My Products
               </Link>
