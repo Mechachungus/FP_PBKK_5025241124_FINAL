@@ -2,6 +2,9 @@ import {
   BadRequestException,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -11,6 +14,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { handlePrismaError } from '../common/prisma-error.handler';
+import { WeeklyReportService } from '../mail/weekly-report.service';
 import { DashboardService, TrendPeriod } from './dashboard.service';
 
 const VALID_PERIODS: TrendPeriod[] = ['daily', 'weekly', 'monthly'];
@@ -19,7 +23,10 @@ const VALID_PERIODS: TrendPeriod[] = ['daily', 'weekly', 'monthly'];
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('SELLER')
 export class DashboardController {
-  constructor(private readonly dashboardService: DashboardService) {}
+  constructor(
+    private readonly dashboardService: DashboardService,
+    private readonly weeklyReportService: WeeklyReportService,
+  ) {}
 
   @Get('summary')
   async getSummary(@CurrentUser() user: AuthUser) {
@@ -73,6 +80,16 @@ export class DashboardController {
       return await this.dashboardService.getStatusBreakdown(user.id);
     } catch (error) {
       handlePrismaError(error, 'load order status breakdown');
+    }
+  }
+
+  @Post('reports/weekly')
+  @HttpCode(HttpStatus.OK)
+  async triggerWeeklyReport(@CurrentUser() user: AuthUser) {
+    try {
+      return await this.weeklyReportService.sendWeeklyReportForSeller(user.id);
+    } catch (error) {
+      handlePrismaError(error, 'send weekly sales report');
     }
   }
 }

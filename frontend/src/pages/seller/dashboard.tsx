@@ -59,6 +59,8 @@ export default function SellerDashboardPage() {
   const [period, setPeriod] = useState<Period>('daily');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reportMessage, setReportMessage] = useState('');
+  const [sendingReport, setSendingReport] = useState(false);
 
   const loadDashboard = useCallback(async (selectedPeriod: Period) => {
     setLoading(true);
@@ -94,6 +96,35 @@ export default function SellerDashboardPage() {
     void loadDashboard(period);
   }, [loadDashboard, period]);
 
+  const handleSendWeeklyReport = async () => {
+    setError('');
+    setReportMessage('');
+    setSendingReport(true);
+    try {
+      const res = await apiFetch('/dashboard/reports/weekly', {
+        method: 'POST',
+      });
+      if (!res.ok) {
+        throw new Error(await readApiError(res, 'Failed to send weekly report'));
+      }
+      const data = (await res.json()) as {
+        sent: boolean;
+        recipient: string;
+      };
+      setReportMessage(
+        data.sent
+          ? `Weekly sales report sent to ${data.recipient}. Check Mailpit at http://localhost:8025.`
+          : `Weekly report generated for ${data.recipient}, but SMTP delivery failed (is Mailpit running?).`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to send weekly report',
+      );
+    } finally {
+      setSendingReport(false);
+    }
+  };
+
   const statusEntries = Object.entries(statuses) as [OrderStatus, number][];
 
   return (
@@ -101,6 +132,14 @@ export default function SellerDashboardPage() {
       <div className="d-flex justify-content-between align-items-center mb-4">
         <h1 className="h3 mb-0">Seller Dashboard</h1>
         <div className="d-flex gap-2">
+          <button
+            type="button"
+            className="btn btn-sm btn-success"
+            disabled={sendingReport}
+            onClick={() => void handleSendWeeklyReport()}
+          >
+            {sendingReport ? 'Sending...' : 'Send Weekly Report'}
+          </button>
           <Link href="/seller/orders" className="btn btn-sm btn-outline-primary">
             Manage Orders
           </Link>
@@ -113,6 +152,9 @@ export default function SellerDashboardPage() {
         </div>
       </div>
 
+      {reportMessage && (
+        <div className="alert alert-success py-2">{reportMessage}</div>
+      )}
       {error && <div className="alert alert-danger">{error}</div>}
 
       {loading && !summary ? (

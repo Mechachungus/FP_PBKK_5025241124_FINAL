@@ -4,6 +4,8 @@ import * as request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { MailService } from '../src/mail/mail.service';
+import { WeeklyReportService } from '../src/mail/weekly-report.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 describe('Seller Dashboard API (e2e)', () => {
@@ -281,5 +283,42 @@ describe('Seller Dashboard API (e2e)', () => {
       weekly: { revenueIdr: 0, orderCount: 0 },
       monthly: { revenueIdr: 0, orderCount: 0 },
     });
+  });
+
+  it('triggers weekly sales report for the authenticated seller and supports scheduled run', async () => {
+    const mailService = app.get(MailService);
+    const weeklyReportService = app.get(WeeklyReportService);
+    const reportSpy = jest
+      .spyOn(mailService, 'sendWeeklySalesReport')
+      .mockResolvedValue(true);
+
+    // Customer cannot trigger seller report -> 403
+    await request(app.getHttpServer())
+      .post('/dashboard/reports/weekly')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .expect(403);
+
+    // Unauthenticated -> 401
+    await request(app.getHttpServer())
+      .post('/dashboard/reports/weekly')
+      .expect(401);
+
+    // Manual trigger for seller 1
+    const res = await request(app.getHttpServer())
+      .post('/dashboard/reports/weekly')
+      .set('Authorization', `Bearer ${seller1Token}`)
+      .expect(200);
+
+    expect(res.body.sent).toBe(true);
+    expect(res.body.recipient).toBe('seller1@example.com');
+    expect(res.body.report.orderCount).toBe(2);
+    expect(res.body.report.revenueIdr).toBe(400000);
+    expect(res.body.report.lowStockCount).toBe(1);
+    expect(reportSpy).toHaveBeenCalledTimes(1);
+
+    // Scheduled run sends reports to all sellers (seller1 + seller2)
+    reportSpy.mockClear();
+    await weeklyReportService.handleScheduledWeeklyReports();
+    expect(reportSpy).toHaveBeenCalledTimes(2);
   });
 });
