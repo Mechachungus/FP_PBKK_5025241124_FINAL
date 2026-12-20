@@ -1,6 +1,6 @@
 # Project Plan — E-commerce Dashboard (FP PBKK)
 
-> **Status:** Phase 0 (Plan for approval — no application code written yet)
+> **Status:** Complete (all 10 user stories, backend tests, frontend pages, and seed script implemented)
 > **Track:** Advanced Project — E-commerce Dashboard (`final-project.pdf` Section 4.2)
 > **Repository:** `https://github.com/Mechachungus/FP_PBKK_5025241124_FINAL.git` (branch `main`)
 
